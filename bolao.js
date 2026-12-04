@@ -111,12 +111,12 @@ export function pontuadoresDoJogo(jogoId) {
     `).all(jogoId);
 }
 
-// Quem participou do bolão nesta temporada ou na anterior (usado nos lembretes; assim a temporada nova já começa lembrando a galera)
+// Quem já palpitou pelo menos uma vez nesta temporada (só essas pessoas recebem lembrete; quem não joga não é incomodado)
 function participantes() {
     return db.prepare(`
         SELECT DISTINCT p.user_id FROM palpites p JOIN jogos j ON j.id = p.jogo_id
-        WHERE j.temporada >= ?
-    `).all((temporadaAtual() ?? 0) - 1).map(r => r.user_id);
+        WHERE j.temporada = ?
+    `).all(temporadaAtual()).map(r => r.user_id);
 }
 
 const upsertJogo = db.prepare(`

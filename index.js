@@ -359,7 +359,7 @@ async function ciclo() {
         const encerrada = bolao.temporadaParaAnunciar();
         if (encerrada && ch) {
             const top = bolao.rankingTemporada(encerrada, 10);
-            const linhas = top.map((r, i) => `${['🥇', '🥈', '🥉'][i] ?? `${i + 1}.`} <@${r.user_id}> — **${r.pontos}** pts (${r.exatos} exatos)`);
+            const linhas = top.map((r, i) => `${['🥇', '🥈', '🥉'][i] ?? `${i + 1}.`} <@${r.user_id}> — **${r.pontos}** pts (${r.exatos} exato${r.exatos === 1 ? "" : "s"})`);
             await ch.send({
                 content: `🏆 **Bolão ${encerrada} encerrado!** Parabéns, <@${top[0].user_id}>! 🎉`,
                 embeds: [new EmbedBuilder().setColor(COR).setTitle(`Classificação final — ${encerrada}`).setDescription(linhas.join('\n'))],
