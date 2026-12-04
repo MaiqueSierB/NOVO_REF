@@ -346,6 +346,33 @@ async function ciclo() {
                 allowedMentions: { users: usuarios }
             }).catch(e => console.error('Falha ao lembrar:', e.message));
         }
+
+        // Lembrete pessoal 1h antes, no privado, só pra quem participa e ainda não palpitou
+        for (const { user_id, jogos } of bolao.lembretesUmaHora(60)) {
+            const user = await client.users.fetch(user_id).catch(() => null);
+            await user?.send(`⏰ Falta menos de 1 hora e você ainda não palpitou em:\n` +
+                jogos.map(j => `• **${j.casa} x ${j.fora}** — ${ts(j.data_utc)}`).join('\n') +
+                `\nUse **/palpitar** aqui no Discord ou **!palpite** no Zap.`).catch(() => {});
+        }
+
+        // Fim de temporada: campeão e pódio (uma vez por temporada)
+        const encerrada = bolao.temporadaParaAnunciar();
+        if (encerrada && ch) {
+            const top = bolao.rankingTemporada(encerrada, 10);
+            const linhas = top.map((r, i) => `${['🥇', '🥈', '🥉'][i] ?? `${i + 1}.`} <@${r.user_id}> — **${r.pontos}** pts (${r.exatos} exatos)`);
+            await ch.send({
+                content: `🏆 **Bolão ${encerrada} encerrado!** Parabéns, <@${top[0].user_id}>! 🎉`,
+                embeds: [new EmbedBuilder().setColor(COR).setTitle(`Classificação final — ${encerrada}`).setDescription(linhas.join('\n'))],
+                allowedMentions: { users: top.slice(0, 3).map(r => r.user_id) }
+            }).catch(e => console.error('Falha ao anunciar campeão:', e.message));
+        }
+
+        // Temporada nova: aviso de ranking zerado
+        const nova = bolao.temporadaNovaParaAnunciar();
+        if (nova && ch) {
+            await ch.send(`🆕 **Bolão ${nova} aberto!** O ranking começou do zero. Os primeiros jogos já aceitam palpite — use **/palpitar** (ou **!bolao** no Zap). Boa sorte! ⚽`)
+                .catch(e => console.error('Falha ao anunciar temporada nova:', e.message));
+        }
     } catch (erro) {
         console.error('Falha na sincronização:', erro.message);
     } finally {

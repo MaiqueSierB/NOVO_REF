@@ -48,7 +48,7 @@ function lerEvento(ev) {
         contra: /own goal|contra/i.test(d.type?.text || '')
     }));
     return {
-        id: String(ev.id), estado, relogio,
+        id: String(ev.id), estado, relogio, data: ev.date || comp?.date || null,
         casa: nome(casa), fora: nome(fora),
         casaKey: identificarTime(casa.team?.displayName || nome(casa))?.key || identificarTime(nome(casa))?.key || null,
         foraKey: identificarTime(fora.team?.displayName || nome(fora))?.key || identificarTime(nome(fora))?.key || null,
@@ -104,7 +104,26 @@ function processar(eventos) {
 
 const processarAtomico = db.transaction(processar);
 
+// Consulta inteligente: a cada 30 s só quando tem jogo rolando ou começando em até 15 min;
+// no resto do tempo, uma consulta a cada 10 min (pega mudança de horário e jogo novo do dia).
+const FOLGA_ANTES = 15 * 60_000;
+const SEM_JOGO = 10 * 60_000;
+let agenda = [];          // jogos de hoje vistos na última consulta: { data, estado }
+let ultimaConsulta = 0;
+export function precisaConsultar(agora = Date.now()) {
+    if (agora - ultimaConsulta >= SEM_JOGO) return true;
+    return agenda.some(j => {
+        if (j.estado === 'in') return true;
+        if (j.estado !== 'pre' || !j.data) return false;
+        const falta = new Date(j.data).getTime() - agora;
+        // começando em até 15 min, ou já devia ter começado (até 4h atrás: jogo atrasado ou ESPN demorando a virar)
+        return falta <= FOLGA_ANTES && falta > -4 * 3600_000;
+    });
+}
+
 export async function checarAoVivo() {
+    if (!precisaConsultar()) return [];
+    ultimaConsulta = Date.now();
     // Jogos de "hoje" pelo horário de Brasília em cada competição
     const listas = await Promise.all(LIGAS.map(l => buscar(l.trim(), `?dates=${dataBR()}`)));
     const porId = new Map();
@@ -112,7 +131,9 @@ export async function checarAoVivo() {
     db.prepare("DELETE FROM eventos WHERE criado < datetime('now', '-3 days')").run();
     db.prepare("DELETE FROM ao_vivo WHERE atualizado < datetime('now', '-5 days')").run();
     // IMMEDIATE: se a Hostinger subir dois processos ao mesmo tempo, só um compara e grava o placar (sem gol duplicado)
-    return processarAtomico.immediate([...porId.values()].map(lerEvento));
+    const eventos = [...porId.values()].map(lerEvento);
+    agenda = eventos.filter(Boolean).map(e => ({ data: e.data, estado: e.estado }));
+    return processarAtomico.immediate(eventos);
 }
 
 // ---------- Times do coração ----------

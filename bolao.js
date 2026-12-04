@@ -111,12 +111,12 @@ export function pontuadoresDoJogo(jogoId) {
     `).all(jogoId);
 }
 
-// Quem já participou do bolão alguma vez na temporada (usado nos lembretes)
+// Quem participou do bolão nesta temporada ou na anterior (usado nos lembretes; assim a temporada nova já começa lembrando a galera)
 function participantes() {
     return db.prepare(`
         SELECT DISTINCT p.user_id FROM palpites p JOIN jogos j ON j.id = p.jogo_id
-        WHERE j.temporada = ?
-    `).all(temporadaAtual()).map(r => r.user_id);
+        WHERE j.temporada >= ?
+    `).all((temporadaAtual() ?? 0) - 1).map(r => r.user_id);
 }
 
 const upsertJogo = db.prepare(`
@@ -229,6 +229,60 @@ export function semPalpite(jogoBase) {
         return n < jogosDia.length;
     });
     return { jogos: jogosDia.length, usuarios };
+}
+
+// Lembrete pessoal 1h antes: jogos começando na próxima hora ainda não lembrados.
+// Devolve [{ user_id, jogos: [...] }] só de quem participa do bolão e não palpitou nesses jogos.
+export function lembretesUmaHora(minutos = 60) {
+    const limite = new Date(Date.now() + minutos * 60_000).toISOString();
+    const jogos = db.prepare(`
+        SELECT * FROM jogos WHERE status IN ('SCHEDULED','TIMED') AND data_utc > ? AND data_utc <= ? ORDER BY data_utc
+    `).all(agoraISO(), limite).filter(j => !getEstado(`lembrete1h_${j.id}`));
+    if (!jogos.length) return [];
+    for (const j of jogos) setEstado(`lembrete1h_${j.id}`, agoraISO());
+    const palpitou = db.prepare('SELECT 1 FROM palpites WHERE jogo_id = ? AND user_id = ?');
+    return participantes()
+        .map(uid => ({ user_id: uid, jogos: jogos.filter(j => !palpitou.get(j.id, uid)) }))
+        .filter(x => x.jogos.length);
+}
+
+// Ranking de uma temporada específica (o ranking() usa sempre a mais recente)
+export function rankingTemporada(t, limite = 15) {
+    return db.prepare(`
+        SELECT p.user_id, MAX(p.username) AS username, COALESCE(SUM(p.pontos), 0) AS pontos,
+               SUM(CASE WHEN p.pontos = ${REGRAS.exato} THEN 1 ELSE 0 END) AS exatos, COUNT(p.pontos) AS jogos
+        FROM palpites p JOIN jogos j ON j.id = p.jogo_id
+        WHERE j.temporada = ? GROUP BY p.user_id
+        ORDER BY pontos DESC, exatos DESC, jogos DESC LIMIT ?
+    `).all(t, limite);
+}
+
+// Temporada terminada (todos os jogos encerrados) e ainda não anunciada → devolve a temporada; senão null.
+// Também serve para temporadas antigas que ficaram para trás quando a nova começou.
+export function temporadaParaAnunciar() {
+    const temporadas = db.prepare(`
+        SELECT temporada AS t,
+               SUM(CASE WHEN status NOT IN ('FINISHED','CANCELLED','AWARDED') THEN 1 ELSE 0 END) AS abertos,
+               COUNT(*) AS total
+        FROM jogos WHERE temporada IS NOT NULL GROUP BY temporada ORDER BY temporada
+    `).all();
+    for (const r of temporadas) {
+        if (r.abertos > 0 || r.total < 10) continue;
+        if (getEstado(`campeao_${r.t}`)) continue;
+        const temPalpite = db.prepare('SELECT 1 FROM palpites p JOIN jogos j ON j.id = p.jogo_id WHERE j.temporada = ? LIMIT 1').get(r.t);
+        setEstado(`campeao_${r.t}`, agoraISO());
+        if (temPalpite) return r.t;
+    }
+    return null;
+}
+
+// Temporada nova com jogos carregados e ainda sem aviso de abertura (só se já houve uma anterior com palpites)
+export function temporadaNovaParaAnunciar() {
+    const t = temporadaAtual();
+    if (t == null || getEstado(`abertura_${t}`)) return null;
+    const anterior = db.prepare(`SELECT 1 FROM palpites p JOIN jogos j ON j.id = p.jogo_id WHERE j.temporada < ? LIMIT 1`).get(t);
+    setEstado(`abertura_${t}`, agoraISO());
+    return anterior ? t : null;
 }
 
 export function tabela() {
