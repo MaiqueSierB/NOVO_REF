@@ -98,9 +98,14 @@ export function paginaStatus() {
     const d = dadosStatus();
     const fora = d.bots.filter(b => b.situacao === 'fora do ar');
     const atencao = d.bots.filter(b => b.situacao === 'atenção');
+    const semDados = d.bots.filter(b => b.situacao === 'sem dados');
+    // "Todos no ar" só quando a última checagem de todos é recente e boa; sem dados não é "no ar"
     const geral = fora.length ? ['fora', `${fora.map(b => b.nome).join(', ')} fora do ar`]
-        : atencao.length ? ['aviso', `Tudo no ar — ${atencao.map(b => b.nome).join(', ')} com aviso`]
-            : ['ok', 'Todos os bots no ar'];
+        : semDados.length ? ['aviso', semDados.length === d.bots.length
+            ? 'Sem checagem recente — o monitor pode estar parado'
+            : `Sem checagem recente de ${semDados.map(b => b.nome).join(', ')}`]
+            : atencao.length ? ['aviso', `Tudo no ar — ${atencao.map(b => b.nome).join(', ')} com aviso`]
+                : ['ok', 'Todos os bots no ar'];
 
     const linhas = d.bots.map(b => `
 <section class="bot">
